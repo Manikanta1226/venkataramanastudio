@@ -7,9 +7,10 @@
 //     eyebrows, lips and anything with strong contrast are left untouched).
 //  4. Correct brightness: dark photos are lifted, over-bright ones toned down.
 import { getFaceLandmarker, segmentPerson } from './models'
+import { chromaDenoise, evenLighting, reduceShine, restoreTexture, selectiveSharpen, clarity } from './retouch'
 import {
   makeCanvas, ctx2d, clamp, smoothstep, boxBlur, gaussBlur, polygonMask, pathFrom,
-  bilateralMasked, sharpen, luma, guidedFilter, DPI,
+  bilateralMasked, sharpen, luma, guidedFilter, estimateForeground, DPI,
 } from './imageOps'
 
 export const PHOTO_W_IN = 1.3
@@ -111,12 +112,22 @@ export async function analyzePassport(src, onStep = () => {}) {
 
   // ---------- Step 2: background -> plain colour ----------
   await onStep(2)
-  const seg = await segmentPerson(region)
-  const person = seg.person
+  // Person cut-out: MODNet portrait matting (soft, hair-level edges). If it cannot
+  // load, fall back to the MediaPipe segmenter.
+  const { getMatting, matte } = await import('./matting') // separate chunk (see matting.js)
+  let personMap
+  try {
+    await getMatting()
+    personMap = (c) => matte(c, 512)
+  } catch (e) {
+    console.warn('MODNet unavailable, using MediaPipe segmentation', e)
+    personMap = async (c) => (await segmentPerson(c)).person
+  }
+  const person = await personMap(region)
   const N = W * H
 
-  // Second, close-up pass on the head: the AI model works at 256 px, so a tighter
-  // crop gives a much more detailed outline of hair and ears.
+  // Second, close-up pass on the head: the model sees the head at a much higher
+  // resolution, giving a more detailed outline of hair and ears.
   {
     const hx0 = Math.max(0, Math.round(eyeR.x - 1.4 * faceW))
     const hx1 = Math.min(W, Math.round(eyeR.x + 1.4 * faceW))
@@ -126,7 +137,7 @@ export async function analyzePassport(src, onStep = () => {}) {
     if (hw > 32 && hh > 32) {
       const hc = makeCanvas(hw, hh)
       ctx2d(hc).drawImage(region, hx0, hy0, hw, hh, 0, 0, hw, hh)
-      const hs = await segmentPerson(hc)
+      const hsPerson = await personMap(hc)
       const fx = Math.max(1, hw * 0.08), fy = Math.max(1, hh * 0.08)
       for (let y = 0; y < hh; y++) {
         // fade towards the crop edges, except where the crop touches the picture edge
@@ -135,7 +146,7 @@ export async function analyzePassport(src, onStep = () => {}) {
           const wx = Math.min(hx0 === 0 ? 1 : x / fx, hx1 === W ? 1 : (hw - 1 - x) / fx, 1)
           const wgt = clamp(Math.min(wx, wy), 0, 1)
           const i = (hy0 + y) * W + hx0 + x
-          person[i] = person[i] * (1 - wgt) + hs.person[y * hw + x] * wgt
+          person[i] = person[i] * (1 - wgt) + hsPerson[y * hw + x] * wgt
         }
       }
     }
@@ -263,8 +274,8 @@ export async function analyzePassport(src, onStep = () => {}) {
     if (orig[i * 4 + 3] < 250) p = 0
     pIn[i] = p
   }
-  const gfR = Math.max(6, Math.round(faceW * 0.035))
-  const q = guidedFilter(orig, W, H, pIn, gfR, 1e-3, 2)
+  const gfR = Math.max(4, Math.round(faceW * 0.02))
+  const q = guidedFilter(orig, W, H, pIn, gfR, 4e-4, 2)
   // solid core: confidently-person pixels well inside the outline
   const coreSrc = new Float32Array(N)
   for (let i = 0; i < N; i++) coreSrc[i] = bin[i] && person[i] > 0.9 && pIn[i] > 0.9 ? 1 : 0
@@ -274,7 +285,7 @@ export async function analyzePassport(src, onStep = () => {}) {
   const allowed = boxBlur(attF, W, H, bandR) // attached hair plus a small margin
   const alphaS = new Float32Array(N)
   for (let i = 0; i < N; i++) {
-    let a = smoothstep(0.06, 0.94, q[i])
+    let a = smoothstep(0.02, 0.98, q[i]) // gentle: keeps soft hair edges soft
     if (core[i] > 0.999) a = 1
     else if (core[i] > 0.9) a = Math.max(a, (core[i] - 0.9) / 0.099)
     if ((zone[i] < 0.001 && allowed[i] < 0.001) || orig[i * 4 + 3] < 250) a = 0
@@ -292,6 +303,7 @@ export async function analyzePassport(src, onStep = () => {}) {
       }
     }
   }
+
 
   // Hair top: highest point of the person above the forehead, near the face centre.
   const tops = []
@@ -349,14 +361,36 @@ export async function analyzePassport(src, onStep = () => {}) {
   })
   const featherR = Math.max(2, faceW * 0.025)
   const skin = gaussBlur(skinMask, W, H, featherR)
+
+  // Studio retouch base: colour-noise clean-up, even face lighting, less shine.
+  const base = chromaDenoise(orig, W, H, Math.max(1.5, faceW * 0.006))
+  const faceFull = polygonMask(W, H, (g) => {
+    pathFrom(g, FACE_OVAL.map((i) => P[i]))
+    g.fill()
+  })
+  const faceWeight = gaussBlur(faceFull, W, H, Math.max(3, faceW * 0.08))
+  for (let i = 0; i < N; i++) faceWeight[i] = Math.min(1, faceWeight[i] * 1.3) * alphaS[i]
+  evenLighting(base, W, H, skinMask, faceWeight, faceW)
+  reduceShine(base, W, H, skinMask, skin, faceW)
+  clarity(base, W, H, alphaS, faceW)
+
+  // Skin smoothing (blemishes) with the fine pore texture added back: real skin, not plastic.
   const smoothRadius = clamp(Math.round(faceW * 0.02), 2, 8)
-  const smoothed = bilateralMasked(orig, W, H, skin, smoothRadius, 16, 0.75)
+  const smoothed = bilateralMasked(base, W, H, skin, smoothRadius, 16, 0.75)
+  restoreTexture(smoothed, base, W, H, skin, 0.5)
+
+  // Edge colours: recover the person's own colour in semi-transparent edge pixels.
+  const fgEdge = estimateForeground(base, alphaS, W, H)
+
+  // Sharpening strength per pixel: crisp eyes, brows, hair and clothes; gentle on skin.
+  const sharpAmt = new Float32Array(N)
+  for (let i = 0; i < N; i++) sharpAmt[i] = alphaS[i] * (0.6 - 0.42 * skin[i])
 
   // ---------- Step 4: brightness / colour correction ----------
   await onStep(4)
   let fl0 = 0, fn = 0
   for (let i = 0; i < N; i++) {
-    if (skinMask[i] > 0.9) { fl0 += luma(orig[i * 4], orig[i * 4 + 1], orig[i * 4 + 2]); fn++ }
+    if (skinMask[i] > 0.9) { fl0 += luma(base[i * 4], base[i * 4 + 1], base[i * 4 + 2]); fn++ }
   }
   const faceLuma = fn ? fl0 / fn / 255 : 0.5
   const fy = clamp(faceLuma, 0.05, 0.95)
@@ -420,7 +454,7 @@ export async function analyzePassport(src, onStep = () => {}) {
   }
 
   return {
-    W, H, region, orig, smoothed, alpha: alphaS, skinMask,
+    W, H, region, orig, base, smoothed, fgEdge, sharpAmt, alpha: alphaS, skinMask,
     bgAuto: bgRGB, gamma, faceLuma, crop, eye: eyeR, hairTop, chin: chinR,
     regionOrigin: { x: rx0, y: ry0 }, imgSize: { w: img.width, h: img.height },
     tiltDeg, warnings, zoomedForBody, zoomedForShoulders,
@@ -473,31 +507,29 @@ function compositeRegion(st, adj) {
   const key = `${gam.toFixed(4)}|${bg.join(',')}|${adj.smooth}`
   if (st._cache && st._cache.key === key) return st._cache
   const { W, H, alpha } = st
-  const src = adj.smooth ? st.smoothed : st.orig
+  const src = adj.smooth ? st.smoothed : st.base
   const lut = makeLut(gam)
   const out = new ImageData(W, H)
   const d = out.data
-  const sat = 1.06
+  const sat = 1.1
   let faceSum = 0, faceN = 0
   for (let i = 0; i < W * H; i++) {
     const j = i * 4
     const a = alpha[i]
-    let r = lut[src[j]], g = lut[src[j + 1]], b = lut[src[j + 2]]
+    // inside the person: the photo itself; at the edges: the recovered person colour
+    const px = a >= 0.999 ? src : st.fgEdge
+    let r = lut[px[j]], g = lut[px[j + 1]], b = lut[px[j + 2]]
     const y = luma(r, g, b)
     r = y + (r - y) * sat
     g = y + (g - y) * sat
     b = y + (b - y) * sat
-    if (a < 0.999) {
-      // remove green-screen spill on semi-transparent edge pixels
-      const m = Math.max(r, b)
-      if (g > m) g = m + (g - m) * a
-    }
     d[j] = a * r + (1 - a) * bg[0]
     d[j + 1] = a * g + (1 - a) * bg[1]
     d[j + 2] = a * b + (1 - a) * bg[2]
     d[j + 3] = 255
     if (st.skinMask[i] > 0.9) { faceSum += luma(d[j], d[j + 1], d[j + 2]); faceN++ }
   }
+  selectiveSharpen(d, W, H, st.sharpAmt)
   const canvas = makeCanvas(W, H)
   ctx2d(canvas).putImageData(out, 0, 0)
   st._cache = { key, canvas, bg, faceLumaAfter: faceN ? faceSum / faceN / 255 : 0.5 }
@@ -540,7 +572,7 @@ export function renderPassport(st, adj) {
     }
     g.drawImage(srcC, ox, oy, ow, oh, (sx0 - rc.x) * k, (sy0 - rc.y) * k, (sx1 - sx0) * k, (sy1 - sy0) * k)
   }
-  sharpen(out, 0.3, 1)
+  sharpen(out, 0.12, 1) // light final touch (main sharpening is selective, see compositeRegion)
 
   // ---------- Step 8: final checks ----------
   const checks = []

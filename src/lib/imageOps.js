@@ -139,6 +139,91 @@ export function guidedFilter(rgba, w, h, p, r, eps, s = 2) {
   return q
 }
 
+/**
+ * Foreground colour estimation ("blur fusion", Forte & Pitié 2021).
+ * At semi-transparent edges (hair, shoulders) a pixel is a mix of the person and
+ * the old background. This recovers the person's own colour there, so placing it
+ * on the new background leaves no green/white fringe. Returns RGBA bytes.
+ */
+export function estimateForeground(rgba, alpha, w, h) {
+  // Large images: work at half resolution (≈4x less memory, safe on phones);
+  // edge colours vary smoothly, so upscaling them loses nothing visible.
+  if (w * h > 900000) {
+    const sw = Math.ceil(w / 2), sh = Math.ceil(h / 2), n = sw * sh
+    const sr = new Uint8ClampedArray(n * 4), sa = new Float32Array(n), cnt = new Float32Array(n)
+    const acc = new Float32Array(n * 3)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const k = (y >> 1) * sw + (x >> 1), i = y * w + x
+      acc[k * 3] += rgba[i * 4]; acc[k * 3 + 1] += rgba[i * 4 + 1]; acc[k * 3 + 2] += rgba[i * 4 + 2]
+      sa[k] += alpha[i]; cnt[k]++
+    }
+    for (let k = 0; k < n; k++) {
+      const c = cnt[k]
+      sr[k * 4] = acc[k * 3] / c; sr[k * 4 + 1] = acc[k * 3 + 1] / c; sr[k * 4 + 2] = acc[k * 3 + 2] / c; sr[k * 4 + 3] = 255
+      sa[k] /= c
+    }
+    const fs = estimateForeground(sr, sa, sw, sh)
+    const out = new Uint8ClampedArray(w * h * 4)
+    for (let y = 0; y < h; y++) {
+      const fy = Math.min(sh - 1, Math.max(0, (y + 0.5) / 2 - 0.5)), y0 = fy | 0, y1 = Math.min(sh - 1, y0 + 1), ty = fy - y0
+      for (let x = 0; x < w; x++) {
+        const fx = Math.min(sw - 1, Math.max(0, (x + 0.5) / 2 - 0.5)), x0 = fx | 0, x1 = Math.min(sw - 1, x0 + 1), tx = fx - x0
+        const j = (y * w + x) * 4
+        for (let c = 0; c < 3; c++) {
+          const a = fs[(y0 * sw + x0) * 4 + c] * (1 - tx) + fs[(y0 * sw + x1) * 4 + c] * tx
+          const b = fs[(y1 * sw + x0) * 4 + c] * (1 - tx) + fs[(y1 * sw + x1) * 4 + c] * tx
+          out[j + c] = a * (1 - ty) + b * ty
+        }
+        out[j + 3] = 255
+      }
+    }
+    return out
+  }
+  const N = w * h
+  const I = [0, 1, 2].map((c) => {
+    const a = new Float32Array(N)
+    for (let i = 0; i < N; i++) a[i] = rgba[i * 4 + c] / 255
+    return a
+  })
+  const oneMinus = new Float32Array(N)
+  for (let i = 0; i < N; i++) oneMinus[i] = 1 - alpha[i]
+  let F = I.map((a) => Float32Array.from(a))
+  let B = I.map((a) => Float32Array.from(a))
+  const big = Math.max(8, Math.round(Math.max(w, h) * 0.06))
+  for (const r of [big, Math.max(3, Math.round(big / 15))]) {
+    const bA = boxBlur(alpha, w, h, r)
+    const b1A = boxBlur(oneMinus, w, h, r)
+    const nF = [], nB = []
+    for (let c = 0; c < 3; c++) {
+      const fa = new Float32Array(N), ba = new Float32Array(N)
+      for (let i = 0; i < N; i++) { fa[i] = F[c][i] * alpha[i]; ba[i] = B[c][i] * oneMinus[i] }
+      const bFA = boxBlur(fa, w, h, r)
+      const bBA = boxBlur(ba, w, h, r)
+      const f = new Float32Array(N), b = new Float32Array(N)
+      for (let i = 0; i < N; i++) {
+        const fh = bFA[i] / (bA[i] + 1e-5)
+        const bh = bBA[i] / (b1A[i] + 1e-5)
+        const a = alpha[i]
+        const v = fh + a * (I[c][i] - a * fh - (1 - a) * bh)
+        f[i] = v < 0 ? 0 : v > 1 ? 1 : v
+        b[i] = bh
+      }
+      nF.push(f)
+      nB.push(b)
+    }
+    F = nF
+    B = nB
+  }
+  const out = new Uint8ClampedArray(N * 4)
+  for (let i = 0; i < N; i++) {
+    out[i * 4] = F[0][i] * 255
+    out[i * 4 + 1] = F[1][i] * 255
+    out[i * 4 + 2] = F[2][i] * 255
+    out[i * 4 + 3] = 255
+  }
+  return out
+}
+
 /** Draw polygons into a float mask (0..1) via an offscreen canvas. */
 export function polygonMask(w, h, draw) {
   const c = makeCanvas(w, h)

@@ -55,9 +55,6 @@ export function getSegmenter() {
   return segP
 }
 
-export function preloadModels() {
-  return Promise.all([getFaceLandmarker(), getSegmenter()])
-}
 
 /**
  * Runs the selfie multiclass segmenter and returns a Float32Array (canvas size)
@@ -114,4 +111,10 @@ function resample(src, sw, sh, dw, dh) {
     }
   }
   return out
+}
+
+/** Face finder + portrait matting. The MediaPipe segmenter is only a fallback (loaded on demand). */
+export async function preloadModels() {
+  const { getMatting } = await import('./matting')
+  return Promise.all([getFaceLandmarker(), getMatting()])
 }

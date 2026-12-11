@@ -37,7 +37,8 @@ Push this folder to a GitHub repository, then import it in Vercel. Vercel detect
 
 Or deploy from the command line with `npx vercel`.
 
-The AI models (`public/models`) are served by the site itself. The MediaPipe runtime is copied into
+The AI models (`public/models`) are served by the site itself: MediaPipe face landmarks, and MODNet
+portrait matting (Apache-2.0) for the cut-out, with MediaPipe segmentation as an automatic fallback. The MediaPipe runtime is copied into
 `public/wasm` during build.
 
 `data/` holds sample customer photos and is excluded in `.gitignore`. Do not commit it.
