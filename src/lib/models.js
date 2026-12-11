@@ -4,6 +4,25 @@ import { FilesetResolver, FaceLandmarker, ImageSegmenter } from '@mediapipe/task
 
 const BASE = import.meta.env.BASE_URL
 
+// MediaPipe / TensorFlow Lite print routine status lines through console.error
+// and console.warn, so they look like errors. Hide only those known harmless
+// lines; every real error still shows.
+const NOISE = [
+  /XNNPACK delegate/,
+  /Graph successfully started running/,
+  /gl_context\.cc/,
+  /OpenGL error checking is disabled/,
+  /inference_feedback_manager/,
+  /Feedback manager requires a model/,
+]
+for (const level of ['log', 'info', 'warn', 'error']) {
+  const orig = console[level].bind(console)
+  console[level] = (...args) => {
+    if (typeof args[0] === 'string' && NOISE.some((re) => re.test(args[0]))) return
+    orig(...args)
+  }
+}
+
 let visionP = null
 let faceP = null
 let segP = null
