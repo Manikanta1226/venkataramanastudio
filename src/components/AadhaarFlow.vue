@@ -127,7 +127,7 @@ const ready = computed(() => sides.front.card && sides.back.card)
           <button class="btn small" :disabled="!ready" @click="swap">⇅ Swap front / back</button>
           <label class="row" style="font-weight: 600; font-size: 14px">
             <input type="checkbox" :checked="enhance" style="width: 20px; height: 20px" @change="toggleEnhance" />
-            Clean up colours (white paper, dark text)
+            Clean card (remove marks &amp; dust, white paper, dark text)
           </label>
         </div>
       </div>

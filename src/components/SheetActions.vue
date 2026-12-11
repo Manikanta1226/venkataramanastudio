@@ -35,6 +35,21 @@ async function run(fn) {
     </button>
   </div>
   <p class="muted" style="margin: 0; font-size: 13px">
-    JPEG, 4 × 6 inch at 600 DPI (2400 × 3600 px). Print at 100% / "actual size" on 4 × 6 photo paper.
+    JPEG, 4 × 6 inch at 600 DPI (2400 × 3600 px). Only the sheet is printed, at exact 4 × 6 size.
   </p>
+  <details class="print-help">
+    <summary>🖨 Printer settings: Colour + Photo paper (one-time setup)</summary>
+    <p><b>Set once on the computer</b> (then every print uses it automatically):</p>
+    <ol>
+      <li>Windows <b>Start → Settings → Bluetooth &amp; devices → Printers &amp; scanners</b> → click your printer.</li>
+      <li>Open <b>Printing preferences</b>.</li>
+      <li>Set <b>Paper / Media type = Photo paper</b> (e.g. "Glossy photo paper"),
+        <b>Paper size = 4 × 6 in (10 × 15 cm)</b>, <b>Colour = Colour</b>, <b>Quality = Best / High</b>.</li>
+      <li>Click <b>Apply → OK</b>.</li>
+    </ol>
+    <p><b>In the print window</b> check: Colour = <b>Colour</b>, Paper size = <b>4 × 6</b>, Margins = <b>None</b>,
+      Scale = <b>100 / Actual size</b>. To change paper type for one print only, click
+      <b>"Print using system dialog"</b> (or press Ctrl + Shift + P) → Preferences.</p>
+    <p class="muted">A website is not allowed to choose the paper type or colour mode by itself. Only the printer settings above can, which is why they are set once on the computer.</p>
+  </details>
 </template>

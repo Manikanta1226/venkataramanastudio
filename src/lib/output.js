@@ -43,7 +43,7 @@ export async function printCanvas(canvas, widthIn = 4, heightIn = 6) {
     return
   }
   w.document.write(`<!doctype html><html><head><title>Print</title>
-<style>@page{size:${widthIn}in ${heightIn}in;margin:0}html,body{margin:0;padding:0}
+<style>@page{size:${widthIn}in ${heightIn}in;margin:0}html,body{margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 img{display:block;width:${widthIn}in;height:${heightIn}in}</style></head>
 <body><img id="p" src="${url}"></body></html>`)
   w.document.close()

@@ -96,3 +96,24 @@ button, input, select { font: inherit; }
   border-radius: 50%; animation: spin 0.8s linear infinite; display: inline-block;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+/* Ctrl+P on the page prints only the 4 x 6 sheet, at exact size, in colour. */
+@media print {
+  @page { size: 4in 6in; margin: 0; }
+  html, body, #app { margin: 0 !important; padding: 0 !important; background: #fff !important; height: 6in !important; overflow: hidden !important; }
+  body * { visibility: hidden !important; }
+  .sheet-preview, .sheet-preview img { visibility: visible !important; }
+  .sheet-preview img {
+    position: fixed; left: 0; top: 0;
+    width: 4in !important; height: 6in !important; max-height: none !important;
+    box-shadow: none !important;
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
+}
+
+.print-help { font-size: 13px; background: #f6f8fb; border: 1px solid #e1e6ee; border-radius: 10px; padding: 8px 12px; }
+.print-help summary { cursor: pointer; font-weight: 600; }
+.print-help ol { padding-left: 20px; margin: 6px 0; }
+.print-help li { margin: 4px 0; }
+.print-help p { margin: 6px 0; }
+.seg button.on .te { color: #dfe9ff !important; }

@@ -45,7 +45,7 @@ async function onFile(e) {
   phase.value = 'working'
   step.value = 0
   errorMsg.value = ''
-  Object.assign(adj, defaultAdjust())
+  resetAdjust()
   try {
     await paint()
     const canvas = await fileToCanvas(file)
@@ -94,8 +94,18 @@ watch(adj, scheduleRender, { deep: true })
 watch(count, scheduleRender)
 onBeforeUnmount(() => cancelAnimationFrame(raf))
 
+// Colour / black & white stays as chosen for the next photos too.
+// Black & white photos get a white background by default.
 function resetAdjust() {
-  Object.assign(adj, defaultAdjust())
+  const bw = adj.bw
+  Object.assign(adj, defaultAdjust(), { bw, bg: bw ? '#ffffff' : 'auto' })
+}
+
+function setBw(on) {
+  if (adj.bw === on) return
+  adj.bw = on
+  if (on && adj.bg === 'auto') adj.bg = '#ffffff'
+  else if (!on && adj.bg === '#ffffff') adj.bg = 'auto'
 }
 
 const BGS = [
@@ -112,6 +122,12 @@ const BGS = [
       <div class="seg" role="group" aria-label="Number of photos">
         <button :class="{ on: count === 4 }" @click="count = 4">4pp</button>
         <button :class="{ on: count === 8 }" @click="count = 8">8pp</button>
+      </div>
+    </div>
+    <div class="row" style="justify-content: flex-end">
+      <div class="seg" role="group" aria-label="Colour or black and white">
+        <button :class="{ on: !adj.bw }" @click="setBw(false)">🎨 Colour <span class="te" style="display: inline">· రంగు</span></button>
+        <button :class="{ on: adj.bw }" @click="setBw(true)">⚫ Black &amp; White <span class="te" style="display: inline">· నలుపు తెలుపు</span></button>
       </div>
     </div>
 

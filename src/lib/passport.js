@@ -469,7 +469,28 @@ export const defaultAdjust = () => ({
   brightness: 0, // -1..1
   smooth: true,
   bg: 'auto', // 'auto' or hex colour
+  bw: false, // black & white photo
 })
+
+/**
+ * Studio black & white: brightness from a skin-friendly channel mix (more red =
+ * clean, even skin), with a gentle S-curve so it does not look flat/grey.
+ */
+const BW_CURVE = (() => {
+  const c = new Uint8ClampedArray(256)
+  for (let v = 0; v < 256; v++) {
+    const x = v / 255
+    const s = x * x * (3 - 2 * x) // smoothstep S-curve
+    c[v] = Math.round((x * 0.75 + s * 0.25) * 255)
+  }
+  return c
+})()
+function toBlackWhite(d) {
+  for (let j = 0; j < d.length; j += 4) {
+    const y = BW_CURVE[Math.min(255, Math.round(0.4 * d[j] + 0.48 * d[j + 1] + 0.12 * d[j + 2]))]
+    d[j] = d[j + 1] = d[j + 2] = y
+  }
+}
 
 function makeLut(gamma) {
   const lut = new Uint8ClampedArray(256)
@@ -504,7 +525,7 @@ export function backgroundColor(st, adj) {
 function compositeRegion(st, adj) {
   const gam = effectiveGamma(st, adj)
   const bg = backgroundColor(st, adj)
-  const key = `${gam.toFixed(4)}|${bg.join(',')}|${adj.smooth}`
+  const key = `${gam.toFixed(4)}|${bg.join(',')}|${adj.smooth}|${!!adj.bw}`
   if (st._cache && st._cache.key === key) return st._cache
   const { W, H, alpha } = st
   const src = adj.smooth ? st.smoothed : st.base
@@ -530,6 +551,7 @@ function compositeRegion(st, adj) {
     if (st.skinMask[i] > 0.9) { faceSum += luma(d[j], d[j + 1], d[j + 2]); faceN++ }
   }
   selectiveSharpen(d, W, H, st.sharpAmt)
+  if (adj.bw) toBlackWhite(d)
   const canvas = makeCanvas(W, H)
   ctx2d(canvas).putImageData(out, 0, 0)
   st._cache = { key, canvas, bg, faceLumaAfter: faceN ? faceSum / faceN / 255 : 0.5 }
