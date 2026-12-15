@@ -29,7 +29,7 @@ let segP = null
 
 function vision() {
   if (!visionP) {
-    visionP = FilesetResolver.forVisionTasks(BASE + 'wasm').catch((e) => {
+    visionP = FilesetResolver.forVisionTasks(`${BASE}wasm/${__MEDIAPIPE_VERSION__}`).catch((e) => {
       visionP = null
       throw e
     })

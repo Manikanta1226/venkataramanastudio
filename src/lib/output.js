@@ -22,17 +22,20 @@ export function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 10000)
 }
 
-export function canShareFiles() {
+export function canShareFiles(type = 'image/jpeg') {
   try {
-    return !!(navigator.canShare && navigator.canShare({ files: [new File([new Blob(['x'])], 'x.jpg', { type: 'image/jpeg' })] }))
+    return !!(navigator.canShare && navigator.canShare({ files: [new File([new Blob(['x'])], type === 'image/jpeg' ? 'x.jpg' : 'x.pdf', { type })] }))
   } catch {
     return false
   }
 }
 
 export async function shareCanvas(canvas, filename) {
-  const blob = await canvasToJpeg(canvas)
-  const file = new File([blob], filename, { type: 'image/jpeg' })
+  await shareBlob(await canvasToJpeg(canvas), filename)
+}
+
+export async function shareBlob(blob, filename) {
+  const file = new File([blob], filename, { type: blob.type })
   await navigator.share({ files: [file], title: filename })
 }
 

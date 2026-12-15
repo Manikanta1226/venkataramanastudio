@@ -10,8 +10,9 @@ const BORDER = Math.max(2, Math.round(DPI / 200)) // ~0.13 mm: a very fine cutti
  * Same layout as the studio's examples: 4 x 6 inch portrait sheet, photos turned
  * sideways (head to the left), 2 columns x 4 rows.
  *  8pp: whole sheet.   4pp: top two rows, bottom left empty.
+ * `photos`: one finished photo per place, in order (different people are fine).
  */
-export function buildPassportSheet(photo, count) {
+export function buildPassportSheet(photos) {
   const sheet = makeCanvas(SHEET_W, SHEET_H)
   const g = ctx2d(sheet)
   g.fillStyle = '#fff'
@@ -26,7 +27,7 @@ export function buildPassportSheet(photo, count) {
   const y0 = Math.round((SHEET_H - (rows * slotH + (rows - 1) * gap)) / 2)
 
   g.imageSmoothingEnabled = false
-  for (let i = 0; i < count; i++) {
+  photos.forEach((photo, i) => {
     const r = Math.floor(i / cols)
     const c = i % cols
     const x = x0 + c * (slotW + gap)
@@ -41,6 +42,6 @@ export function buildPassportSheet(photo, count) {
     g.fillRect(x - BORDER, y + slotH, slotW + 2 * BORDER, BORDER)
     g.fillRect(x - BORDER, y, BORDER, slotH)
     g.fillRect(x + slotW, y, BORDER, slotH)
-  }
+  })
   return sheet
 }

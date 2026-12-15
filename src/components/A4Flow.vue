@@ -2,14 +2,16 @@
 import { ref, shallowRef, watch } from 'vue'
 import { fileToCanvas } from '../lib/imageOps'
 import { buildA4Page, canvasToPdf, rotate90, MAX_PHOTOS, A4_W_IN, A4_H_IN } from '../lib/a4'
-import { downloadBlob, printCanvas, stampName } from '../lib/output'
+import { cleanDocument } from '../lib/document'
+import { canShareFiles, downloadBlob, printCanvas, shareBlob, stampName } from '../lib/output'
 
-const photos = shallowRef([]) // [{ id, canvas, url }]
+const photos = shallowRef([]) // [{ id, original, clean, canvas, url }]
 const bw = ref(false)
 const busy = ref(false)
 const errorMsg = ref('')
 const pageUrl = ref('')
 const fileInput = ref(null)
+const shareable = canShareFiles('application/pdf')
 let page = null
 let nextId = 1
 
@@ -20,13 +22,15 @@ const PRINT_CSS = `@media print {
   .sheet-preview img { width: 210mm !important; height: 296mm !important; }
 }`
 
-function toItem(canvas) {
+/** `clean`: paper whitened, for photos of documents. */
+function toItem(original, clean = false) {
+  const canvas = clean ? cleanDocument(original) : original
   const s = Math.min(1, 240 / Math.max(canvas.width, canvas.height))
   const t = document.createElement('canvas')
   t.width = Math.max(1, Math.round(canvas.width * s))
   t.height = Math.max(1, Math.round(canvas.height * s))
   t.getContext('2d').drawImage(canvas, 0, 0, t.width, t.height)
-  return { id: nextId++, canvas, url: t.toDataURL() }
+  return { id: nextId++, original, clean, canvas, url: t.toDataURL() }
 }
 
 async function onFiles(e) {
@@ -57,7 +61,16 @@ function remove(i) {
   errorMsg.value = ''
 }
 function rotate(i) {
-  photos.value = photos.value.map((p, k) => (k === i ? toItem(rotate90(p.canvas)) : p))
+  photos.value = photos.value.map((p, k) => (k === i ? toItem(rotate90(p.original), p.clean) : p))
+}
+async function toggleClean(i) {
+  busy.value = true
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 16))) // show the spinner first
+  try {
+    photos.value = photos.value.map((p, k) => (k === i ? toItem(p.original, !p.clean) : p))
+  } finally {
+    busy.value = false
+  }
 }
 function moveEarlier(i) {
   const list = [...photos.value]
@@ -76,6 +89,7 @@ async function run(fn) {
   try {
     await fn()
   } catch (err) {
+    if (err && err.name === 'AbortError') return // share window closed
     console.error(err)
     errorMsg.value = 'Something went wrong. Please try again.'
   } finally {
@@ -83,6 +97,7 @@ async function run(fn) {
   }
 }
 const download = () => run(async () => downloadBlob(await canvasToPdf(page), stampName('a4-photos', 'pdf')))
+const share = () => run(async () => shareBlob(await canvasToPdf(page), stampName('a4-photos', 'pdf')))
 const print = () => run(() => printCanvas(page, A4_W_IN, A4_H_IN))
 </script>
 
@@ -116,19 +131,33 @@ const print = () => run(() => printCanvas(page, A4_W_IN, A4_H_IN))
         <button class="btn primary big" :disabled="busy" @click="download">
           ⬇ Download PDF <span class="te" style="color: #dfe9ff; display: inline">· డౌన్‌లోడ్</span>
         </button>
-        <button class="btn" :disabled="busy" @click="print">
-          🖨 Print <span class="te" style="display: inline">· ప్రింట్</span>
-        </button>
+        <div class="row">
+          <button class="btn" style="flex: 1" :disabled="busy" @click="print">
+            🖨 Print <span class="te" style="display: inline">· ప్రింట్</span>
+          </button>
+          <button v-if="shareable" class="btn" style="flex: 1" :disabled="busy" @click="share">
+            ↗ Share PDF <span class="te" style="display: inline">· షేర్</span>
+          </button>
+        </div>
         <p class="muted" style="margin: 0; font-size: 13px">
           In the print window choose paper size A4. For a black &amp; white page, choose Black &amp; White above.
         </p>
       </div>
 
       <div class="card stack" style="align-self: start">
-        <strong>Photos {{ photos.length }} / {{ MAX_PHOTOS }}</strong>
+        <div class="row">
+          <strong>Photos {{ photos.length }} / {{ MAX_PHOTOS }}</strong>
+          <span v-if="busy" class="spinner"></span>
+        </div>
+        <p class="muted" style="margin: 0; font-size: 13px">
+          <b>Clean paper</b>: for photos of certificates, letters and bills. Makes grey or shadowy paper white.
+        </p>
         <div v-for="(p, i) in photos" :key="p.id" class="row photo">
           <img :src="p.url" :alt="`Photo ${i + 1}`" />
-          <button class="btn small" @click="rotate(i)">⟳ Rotate</button>
+          <button class="btn small" :class="{ primary: p.clean }" :aria-pressed="p.clean" :disabled="busy" @click="toggleClean(i)">
+            {{ p.clean ? '✓' : '✨' }} Clean paper
+          </button>
+          <button class="btn small" :disabled="busy" @click="rotate(i)">⟳ Rotate</button>
           <button v-if="i > 0" class="btn small" :aria-label="`Move photo ${i + 1} up`" @click="moveEarlier(i)">↑ Up</button>
           <button class="btn small" :aria-label="`Remove photo ${i + 1}`" @click="remove(i)">✕ Remove</button>
         </div>

@@ -85,7 +85,7 @@ const ready = computed(() => sides.front.card && sides.back.card)
   <section class="stack">
     <h2 style="margin: 4px 0">Aadhaar card <span class="te" style="display: inline">ఆధార్ కార్డ్</span></h2>
     <p class="muted" style="margin: 0">
-      Take a photo of the front and the back of the card. Then drag the 4 blue corners onto the card corners
+      Take a photo of the front and the back of the card. The card is found automatically; if a blue corner is not exactly on the card corner, drag it
       (1 = top-left of the card). The card is straightened and printed at real card size.
     </p>
 

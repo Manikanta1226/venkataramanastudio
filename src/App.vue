@@ -1,9 +1,10 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watchEffect } from 'vue'
 import PassportFlow from './components/PassportFlow.vue'
 import AadhaarFlow from './components/AadhaarFlow.vue'
 import A4Flow from './components/A4Flow.vue'
 import { preloadModels } from './lib/models'
+import { installPrompt, install, updateReady, startOffline } from './pwa'
 
 const mode = ref(null) // null | 'pp' | 'aadhaar' | 'a4'
 const ppCount = ref(8)
@@ -14,8 +15,14 @@ function loadModels() {
   preloadModels()
     .then(() => (modelState.value = 'ready'))
     .catch(() => (modelState.value = 'error'))
+    .finally(startOffline) // after the models, so they are not downloaded twice
 }
 onMounted(loadModels)
+
+// Switch to a newly deployed version only on the home screen, never in the middle of a job.
+watchEffect(() => {
+  if (updateReady.value && !mode.value) location.reload()
+})
 
 function openPP(n) {
   ppCount.value = n
@@ -64,6 +71,9 @@ function openPP(n) {
         Could not load the photo tools. Check the internet connection.
         <button class="btn small" style="margin-left: 8px" @click="loadModels">Try again</button>
       </div>
+      <button v-if="installPrompt" class="btn" style="align-self: center" @click="install">
+        ⤓ Install app <span class="te" style="display: inline">· యాప్ ఇన్‌స్టాల్</span>
+      </button>
       <p class="muted center" style="font-size: 13px">
         Photos are processed on this device only and are never uploaded.
       </p>

@@ -2,77 +2,34 @@
 // one above the other on a 4 x 6 inch sheet at real card size.
 import { makeCanvas, ctx2d, clamp, gaussBlur, boxBlur, DPI } from './imageOps'
 import { SHEET_W, SHEET_H } from './sheet'
+import { findCard, refineCard } from './cardfind'
+
+const MIN_CARD_SCORE = 0.52 // below this the guess is not trusted; corners start near the picture edges
 
 // Standard ID card size (ID-1): 3.375 x 2.125 inch
 export const CARD_W = Math.round(3.375 * DPI) // 1013
 export const CARD_H = Math.round(2.125 * DPI) // 638
 
-/** Guess the 4 corners of a light card lying on a darker background. Returns [TL, TR, BR, BL]. */
+/** Find the 4 corners of the card in a photo. Returns [TL, TR, BR, BL]. */
 export function detectCardQuad(canvas) {
-  const s = Math.min(1, 480 / Math.max(canvas.width, canvas.height))
-  const w = Math.max(1, Math.round(canvas.width * s))
-  const h = Math.max(1, Math.round(canvas.height * s))
-  const small = makeCanvas(w, h)
-  const g = ctx2d(small)
-  g.drawImage(canvas, 0, 0, w, h)
-  const d = g.getImageData(0, 0, w, h).data
-  const N = w * h
-  // "paper-ness": bright and low saturation
-  const v = new Float32Array(N)
-  const histo = new Uint32Array(256)
-  for (let i = 0; i < N; i++) {
-    const r = d[i * 4], gg = d[i * 4 + 1], b = d[i * 4 + 2]
-    const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b)
-    const val = clamp(mn - (mx - mn) * 0.5, 0, 255)
-    v[i] = val
-    histo[val | 0]++
+  const pixels = (maxSide) => {
+    const s = Math.min(1, maxSide / Math.max(canvas.width, canvas.height))
+    const c = makeCanvas(canvas.width * s, canvas.height * s)
+    const g = ctx2d(c)
+    g.imageSmoothingQuality = 'high'
+    g.drawImage(canvas, 0, 0, c.width, c.height)
+    return { d: g.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height, sx: c.width / canvas.width, sy: c.height / canvas.height }
   }
-  const vs = gaussBlur(v, w, h, 2)
-  const t = otsu(histo, N)
-  // stricter than Otsu (card paper is the whitest thing), then an opening to
-  // cut thin bright bridges such as plastic-cover edges or reflections
-  const th = t + (255 - t) * 0.2
-  const raw = new Float32Array(N)
-  for (let i = 0; i < N; i++) raw[i] = vs[i] > th ? 1 : 0
-  const er = Math.max(2, Math.round(Math.max(w, h) / 80))
-  const eroded = boxBlur(raw, w, h, er)
-  for (let i = 0; i < N; i++) raw[i] = eroded[i] > 0.97 ? 1 : 0
-  const dil = boxBlur(raw, w, h, er)
-  const bin = new Uint8Array(N)
-  for (let i = 0; i < N; i++) bin[i] = dil[i] > 0.03 && vs[i] > t ? 1 : 0
-
-  // largest connected component
-  const label = new Int32Array(N).fill(-1)
-  const stack = new Int32Array(N)
-  let bestSize = 0, bestLabel = -1, lab = 0
-  for (let i = 0; i < N; i++) {
-    if (!bin[i] || label[i] >= 0) continue
-    let sp = 0, size = 0
-    stack[sp++] = i
-    label[i] = lab
-    while (sp) {
-      const k = stack[--sp]
-      size++
-      const x = k % w
-      const nb = [x > 0 ? k - 1 : -1, x < w - 1 ? k + 1 : -1, k - w, k + w]
-      for (const j of nb) if (j >= 0 && j < N && bin[j] && label[j] < 0) { label[j] = lab; stack[sp++] = j }
-    }
-    if (size > bestSize) { bestSize = size; bestLabel = lab }
-    lab++
-  }
-  if (bestSize < N * 0.08) return defaultQuad(canvas)
-
-  let tl = null, tr = null, br = null, bl = null
-  let vtl = Infinity, vtr = -Infinity, vbr = -Infinity, vbl = Infinity
-  for (let i = 0; i < N; i++) {
-    if (label[i] !== bestLabel) continue
-    const x = i % w, y = (i / w) | 0
-    if (x + y < vtl) { vtl = x + y; tl = { x, y } }
-    if (x + y > vbr) { vbr = x + y; br = { x, y } }
-    if (x - y > vtr) { vtr = x - y; tr = { x, y } }
-    if (x - y < vbl) { vbl = x - y; bl = { x, y } }
-  }
-  return [tl, tr, br, bl].map((p) => ({ x: (p.x + 0.5) / s, y: (p.y + 0.5) / s }))
+  const lo = pixels(480)
+  const found = findCard(lo.d, lo.w, lo.h)
+  if (!found || found.score < MIN_CARD_SCORE) return defaultQuad(canvas)
+  const hi = pixels(1400)
+  const k = hi.w / lo.w
+  const start = found.quad.map((p) => ({ x: (p.x + 0.5) * k - 0.5, y: (p.y + 0.5) * k - 0.5 }))
+  return refineCard(hi.d, hi.w, hi.h, start, Math.round(3 * k)).map((p) => ({
+    x: clamp((p.x + 0.5) / hi.sx, 0, canvas.width),
+    y: clamp((p.y + 0.5) / hi.sy, 0, canvas.height),
+  }))
 }
 
 export function defaultQuad(canvas) {
@@ -83,23 +40,6 @@ export function defaultQuad(canvas) {
     { x: canvas.width - mx, y: canvas.height - my },
     { x: mx, y: canvas.height - my },
   ]
-}
-
-function otsu(histo, total) {
-  let sum = 0
-  for (let i = 0; i < 256; i++) sum += i * histo[i]
-  let sumB = 0, wB = 0, best = 0, th = 128
-  for (let i = 0; i < 256; i++) {
-    wB += histo[i]
-    if (!wB) continue
-    const wF = total - wB
-    if (!wF) break
-    sumB += i * histo[i]
-    const mB = sumB / wB, mF = (sum - sumB) / wF
-    const between = wB * wF * (mB - mF) * (mB - mF)
-    if (between > best) { best = between; th = i }
-  }
-  return th
 }
 
 // Homography mapping unit-square corners (0,0),(1,0),(1,1),(0,1) to quad.
