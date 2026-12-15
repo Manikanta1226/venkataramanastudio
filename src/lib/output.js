@@ -1,14 +1,17 @@
 // Download / print / share helpers for finished sheets.
 import { canvasToJpeg } from './imageOps'
 
-export function stampName(prefix) {
+export function stampName(prefix, ext = 'jpg') {
   const d = new Date()
   const p = (n) => String(n).padStart(2, '0')
-  return `${prefix}-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.jpg`
+  return `${prefix}-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.${ext}`
 }
 
 export async function downloadCanvas(canvas, filename) {
-  const blob = await canvasToJpeg(canvas)
+  downloadBlob(await canvasToJpeg(canvas), filename)
+}
+
+export function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -33,7 +36,7 @@ export async function shareCanvas(canvas, filename) {
   await navigator.share({ files: [file], title: filename })
 }
 
-/** Print at exact physical size: 4 x 6 inch page, no margins. */
+/** Print at exact physical size (4 x 6 inch unless given), no margins. */
 export async function printCanvas(canvas, widthIn = 4, heightIn = 6) {
   const blob = await canvasToJpeg(canvas)
   const url = URL.createObjectURL(blob)

@@ -5,6 +5,7 @@ A simple website for a photo studio with three options:
 - **4 Passport Photos (4pp)**: 4 photos at 1.3 × 1.7 in, on the top half of a 4 × 6 in sheet
 - **8 Passport Photos (8pp)**: 8 photos at 1.3 × 1.7 in, filling a 4 × 6 in sheet
 - **Aadhaar Card**: front and back straightened and placed at real card size on a 4 × 6 in sheet
+- **Photos on A4**: 1 to 5 photos arranged on one A4 page, colour or black & white, saved as a PDF
 
 Everything runs in the browser, on the phone or computer. Photos are never uploaded anywhere.
 

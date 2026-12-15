@@ -2,9 +2,10 @@
 import { ref, onMounted } from 'vue'
 import PassportFlow from './components/PassportFlow.vue'
 import AadhaarFlow from './components/AadhaarFlow.vue'
+import A4Flow from './components/A4Flow.vue'
 import { preloadModels } from './lib/models'
 
-const mode = ref(null) // null | 'pp' | 'aadhaar'
+const mode = ref(null) // null | 'pp' | 'aadhaar' | 'a4'
 const ppCount = ref(8)
 const modelState = ref('loading') // loading | ready | error
 
@@ -53,6 +54,11 @@ function openPP(n) {
           <span class="tile-title">Aadhaar Card<span class="te">ఆధార్ కార్డ్</span></span>
           <span class="tile-sub">Front + back · card size · 4 × 6 sheet</span>
         </button>
+        <button class="tile" @click="mode = 'a4'">
+          <span class="tile-art a4"><i></i><i></i><i></i></span>
+          <span class="tile-title">Photos on A4<span class="te">A4 పేజీలో ఫోటోలు</span></span>
+          <span class="tile-sub">1 to 5 photos · colour or B&amp;W · PDF</span>
+        </button>
       </div>
       <div v-if="modelState === 'error'" class="error">
         Could not load the photo tools. Check the internet connection.
@@ -65,12 +71,13 @@ function openPP(n) {
 
     <PassportFlow v-else-if="mode === 'pp'" :initial-count="ppCount" />
     <AadhaarFlow v-else-if="mode === 'aadhaar'" />
+    <A4Flow v-else-if="mode === 'a4'" />
   </main>
 </template>
 
 <style scoped>
 .tiles { display: grid; grid-template-columns: 1fr; gap: 14px; }
-@media (min-width: 720px) { .tiles { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 720px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
 .tile {
   display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center;
   background: var(--card); border: 2px solid var(--line); border-radius: 18px; padding: 22px 16px;
@@ -86,5 +93,8 @@ function openPP(n) {
 .tile-art i { background: #7fcfa8; border: 1px solid #333; border-radius: 1px; }
 .tile-art.four, .tile-art.eight { grid-template-columns: 1fr 1fr; grid-template-rows: repeat(4, 1fr); }
 .tile-art.card { grid-template-rows: 1fr 1fr; padding: 26px 8px; gap: 8px; }
+.tile-art.a4 { width: 102px; grid-template-columns: 1fr 1fr; grid-template-rows: 1.2fr 1fr; }
+.tile-art.a4 i { background: #cfe0f7; border-color: #7b93b5; }
+.tile-art.a4 i:first-child { grid-column: 1 / 3; }
 .tile-art.card i { background: #eef1f4; border-color: #9aa5b1; }
 </style>
